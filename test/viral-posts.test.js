@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import {
   NICHOS_PADRAO, logoViralUrl, normalizarAutor, normalizarGeo, normalizarIdioma, normalizarNicho, parseViralUrl,
 } from "../viral-posts.js";
-import { renderBlocoViraisDashboard, renderCartaoViraisAdmin } from "../viral-web.js";
+import { CSS_VIRAL_ADMIN, renderBlocoViraisDashboard, renderCartaoViraisAdmin } from "../viral-web.js";
 
 test("reconhece a rede e padroniza o link", () => {
   assert.deepEqual(parseViralUrl("https://www.tiktok.com/@maria.fit/video/7301234567890123456?is_from_webapp=1"),
@@ -65,4 +65,13 @@ test("telas escapam o que foi digitado", () => {
   assert.ok(!html.includes("<img src=x"));
   assert.ok(!html.includes("<script>x()"));
   assert.match(html, /data-nicho="7" data-idioma="en"/);
+});
+
+test("exclusão usa o pop-up próprio, sem nome de marca na tela", () => {
+  const post = { id: 1, plataforma: "tiktok", url: "https://www.tiktok.com/@a/video/1", autor: 'a"><img src=x>', created_at: new Date() };
+  const html = renderCartaoViraisAdmin([post], []);
+  assert.doesNotMatch(html, /confirm\(/);
+  assert.match(html, /<dialog class="viral-alerta"/);
+  assert.match(html, /class="viral-form-excluir" data-post="@a&quot;&gt;&lt;img src=x&gt; · TikTok"/);
+  assert.doesNotMatch(html + CSS_VIRAL_ADMIN, /apple/i);
 });

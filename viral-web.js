@@ -265,6 +265,47 @@ export function renderBlocoViraisDashboard(posts) {
 <script>${SCRIPT_FILTRO}</script>`;
 }
 
+function nomeDoPost(post) {
+  const rede = PLATAFORMAS_VIRAIS[post.plataforma]?.nome || post.plataforma;
+  return post.autor ? `@${post.autor} · ${rede}` : `${rede} · ${post.url.replace(/^https:\/\/(www\.)?/, "")}`;
+}
+
+// Confirmação própria no lugar da caixa do navegador. "Cancelar" nasce focado: Enter não apaga.
+const SCRIPT_EXCLUIR = `
+(function(){
+  var alerta=document.getElementById('viral-alerta');
+  var excluir=alerta.querySelector('[data-acao="excluir"]');
+  var formulario=null;
+  document.addEventListener('submit',function(e){
+    if(!e.target.classList.contains('viral-form-excluir'))return;
+    e.preventDefault();
+    formulario=e.target;
+    document.getElementById('viral-alerta-post').textContent=formulario.getAttribute('data-post');
+    excluir.disabled=false;
+    alerta.showModal();
+  });
+  alerta.addEventListener('click',function(e){
+    if(e.target===excluir){
+      excluir.disabled=true;
+      formulario.submit();
+    }else if(e.target===alerta||e.target.getAttribute('data-acao')==='cancelar'){
+      alerta.close();
+    }
+  });
+})();`;
+
+const ALERTA_EXCLUIR = `<dialog class="viral-alerta" id="viral-alerta" aria-labelledby="viral-alerta-titulo" aria-describedby="viral-alerta-texto">
+  <div class="viral-alerta-texto">
+    <h3 id="viral-alerta-titulo">Excluir post salvo?</h3>
+    <p id="viral-alerta-texto"><strong id="viral-alerta-post"></strong>Ele sai do painel. O post continua na rede social.</p>
+  </div>
+  <div class="viral-alerta-botoes">
+    <button type="button" data-acao="cancelar" autofocus>Cancelar</button>
+    <button type="button" data-acao="excluir">Excluir</button>
+  </div>
+</dialog>
+<script>${SCRIPT_EXCLUIR}</script>`;
+
 function renderLinhasViraisAdmin(posts) {
   if (!posts.length) return '<div class="viral-vazio">Nenhum post salvo ainda.</div>';
   return posts.map((p) => `
@@ -283,7 +324,7 @@ function renderLinhasViraisAdmin(posts) {
           <button type="submit">Salvar</button>
         </form>
       </details>
-      <form method="POST" action="/admin/virais/remover" onsubmit="return confirm('Excluir este post viral?')">
+      <form method="POST" action="/admin/virais/remover" class="viral-form-excluir" data-post="${escapeHtml(nomeDoPost(p))}">
         <input type="hidden" name="id" value="${p.id}">
         <button type="submit" class="viral-excluir">✕ Excluir</button>
       </form>
@@ -329,7 +370,8 @@ export function renderCartaoViraisAdmin(posts, nichos) {
   <datalist id="lista-nichos">${nichos.filter((n) => n.ativo).map((n) => `<option value="${escapeHtml(n.nome)}"></option>`).join("")}</datalist>
   <div class="viral-lista">${renderLinhasViraisAdmin(posts)}</div>
   ${renderNichosAdmin(nichos)}
-</div>`;
+</div>
+${ALERTA_EXCLUIR}`;
 }
 
 const CSS_LOGO = `.viral-logo{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:#fff;flex-shrink:0}
@@ -360,7 +402,22 @@ export const CSS_VIRAL_ADMIN = `${CSS_LOGO}
 .nicho-linha .viral-form{flex:1;margin:0}
 .nicho-linha .viral-form input,.nicho-linha .viral-form button{padding:6px 12px}
 .nicho-linha .viral-form button{background:transparent;border:1px solid var(--border);color:var(--muted)}
-.nicho-linha.oculto input[name="nome"]{opacity:.5}`;
+.nicho-linha.oculto input[name="nome"]{opacity:.5}
+.viral-alerta{margin:auto;padding:0;border:0;width:min(280px,calc(100vw - 40px));border-radius:14px;overflow:hidden;background:rgba(44,44,46,.88);backdrop-filter:blur(30px) saturate(180%);-webkit-backdrop-filter:blur(30px) saturate(180%);box-shadow:0 20px 60px rgba(0,0,0,.55);color:#fff;text-align:center;font-family:system-ui,'Segoe UI',Roboto,sans-serif}
+.viral-alerta::backdrop{background:rgba(0,0,0,.45)}
+.viral-alerta[open]{animation:viral-alerta-entra .18s ease-out}
+@keyframes viral-alerta-entra{from{opacity:0;transform:scale(1.12)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.viral-alerta[open]{animation:none}}
+.viral-alerta-texto{padding:20px 16px 18px}
+.viral-alerta h3{margin:0 0 6px;font-size:17px;font-weight:600}
+.viral-alerta p{margin:0;font-size:13px;line-height:1.45;color:rgba(235,235,245,.75);overflow-wrap:anywhere}
+.viral-alerta p strong{display:block;margin-bottom:4px;font-weight:600;color:#fff}
+.viral-alerta-botoes{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid rgba(255,255,255,.16)}
+.viral-alerta button{background:transparent;border:0;padding:12px 0;font-family:inherit;font-size:17px;color:#0a84ff;cursor:pointer}
+.viral-alerta button+button{border-left:1px solid rgba(255,255,255,.16);color:#ff453a;font-weight:600}
+.viral-alerta button:hover{background:rgba(255,255,255,.07)}
+.viral-alerta button:focus-visible{outline:2px solid #0a84ff;outline-offset:-3px}
+.viral-alerta button:disabled{opacity:.5;cursor:default}`;
 
 export const CSS_VIRAL_DASHBOARD = `${CSS_LOGO}
 .viral-filtros{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
