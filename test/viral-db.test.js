@@ -67,6 +67,7 @@ test("nichos e etiquetas dos posts virais", { skip: !url && "sem VIRAL_TEST_DATA
   await api("/api/virais", { url: "https://www.instagram.com/p/C2/", nicho: "PROSTATA" });
   assert.equal((await nomes()).filter((n) => /pr[óo]stata/i.test(n)).length, 1);
   assert.equal((await api("/api/virais", { url: link, nicho: "x".repeat(41) })).status, 400);
+  assert.equal((await api("/api/virais", { url: link, nicho: { a: 1 } })).status, 400);
 
   const idDe = async (nome) => (await query("SELECT id FROM nichos WHERE nome = $1", [nome])).rows[0].id;
   assert.match(await form("/admin/nichos/renomear", { id: await idDe("Próstata"), nome: "menopausa" }), /nicho-juntado/);

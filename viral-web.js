@@ -396,8 +396,10 @@ export function mensagemViralAdmin(q) {
 
 // ─── Rotas ──────────────────────────────────────────────────────────────────
 
+// Vazio é permitido; o que vier preenchido precisa ser um texto aproveitável.
 function nichoInvalido(texto) {
-  return String(texto ?? "").trim() !== "" && !normalizarNicho(texto);
+  if (texto === undefined || texto === null) return false;
+  return typeof texto !== "string" || (texto.trim() !== "" && !normalizarNicho(texto));
 }
 
 export function registrarRotasVirais(app, query) {

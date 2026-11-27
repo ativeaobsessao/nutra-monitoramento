@@ -1,6 +1,6 @@
 # Posts virais: tags de nicho, idioma e GEO
 
-Status em 27/11/2026: desenho definido, **ainda não implementado**.
+Status em 27/11/2026: **implementado** (servidor e extensão 1.13.0).
 
 ## Objetivo
 Saber de que nicho é cada post viral salvo, em qual idioma e GEO, sem perder a rapidez de salvar.
@@ -40,12 +40,13 @@ Os rastreamentos (`pages.nicho`) usam texto livre hoje. Unificar é um passo pos
 ## Cartão na página (extensão)
 - Aparece no TikTok, Instagram e YouTube Shorts quando a extensão está ligada e um post está identificado (post aberto, Reels, Shorts ou o vídeo no meio do feed).
 - Canto inferior direito, pequeno, pode ser minimizado (a escolha fica lembrada), some em tela cheia.
-- Tocar na pílula salva direto (proposta); depois mostra "Salvo" e "Desfazer".
+- Tocar na pílula salva direto; depois mostra "Salvo" e "Desfazer".
+- O ícone da extensão não salva mais sozinho; o popup só avisa se algum envio falhar.
 - Post já salvo: o cartão avisa e mostra o nicho atual; escolher outro corrige.
 - Estilo isolado (Shadow DOM).
 
 ## Idioma e GEO
-- Idioma: detector nativo do Chrome (`chrome.i18n.detectLanguage`) sobre a legenda. Legenda curta, só hashtags ou emojis = escolha manual. Mede a legenda, não o áudio.
+- Idioma: detector nativo do Chrome (`chrome.i18n.detectLanguage`) sobre a legenda. Legenda curta, só hashtags ou emojis = escolha manual (em frase curta o detector erra, então ele só preenche com segurança). Mede a legenda, não o áudio.
 - GEO: não dá para deduzir do idioma (inglês pode ser EUA, Reino Unido, Canadá, Austrália). Manual, começa em US e lembra o último. Investigar se o TikTok expõe o país nos dados da página (não verificado).
 
 ## Servidor (nutra-monitoramento)
@@ -57,20 +58,20 @@ Os rastreamentos (`pages.nicho`) usam texto livre hoje. Unificar é um passo pos
 - Tabelas criadas automaticamente na inicialização.
 
 ## Extensão (vivalabs-extension)
-- Novo content script do cartão; incluir tiktok.com e youtube.com no manifest.
-- Reaproveitar `viral_url.js`, `viral_page.js` e `viral_outbox.js`.
+- `viral_card.js`: o cartão (TikTok, Instagram, YouTube Shorts), junto com `viral_url.js` e `viral_page.js`.
+- `viral_outbox.js`: fila de envio, lista de nichos e consulta de post salvo.
 
-## Ordem de implementação
-1. Servidor (campos opcionais, compatível com a extensão atual).
-2. Extensão.
-3. Teste nos sites reais antes de repassar à equipe.
+## Servidor: onde está
+- `viral-web.js` (banco, rotas e telas) e `viral-posts.js` (regras de link, nicho, idioma e GEO).
+- Testes de banco: `VIRAL_TEST_DATABASE_URL=... npm test`.
+
+## O que foi conferido nos sites reais (27/11/2026, sem login)
+- YouTube Shorts: legenda.
+- TikTok: feed "Para você" (layout em coluna) e página de vídeo.
+- Instagram: página de reel. **Com login (feed e Reels) ainda não foi conferido.**
 
 ## Risco
 Mudanças de layout do TikTok/Instagram podem quebrar a leitura do feed e da legenda. Na dúvida, o cartão não salva post errado: pede para abrir o post.
-
-## A confirmar antes de implementar
-1. Tocar na pílula salva direto (proposta) ou exige "Salvar".
-2. O ícone da extensão deixa de salvar sozinho (proposta) ou continua.
 
 ## Fora do escopo
 Redes chinesas e russa, crawlers, métricas de visualizações.
