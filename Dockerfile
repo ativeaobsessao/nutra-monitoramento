@@ -10,6 +10,7 @@ RUN npm ci
 COPY index.js ./src/index.js
 COPY scrape-orchestration.js ./src/scrape-orchestration.js
 COPY monitoring-input.js ./src/monitoring-input.js
+COPY viral-posts.js ./src/viral-posts.js
 
 # Expose port
 EXPOSE 3000

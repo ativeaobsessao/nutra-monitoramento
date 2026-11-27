@@ -25,6 +25,8 @@ Para replicar o serviço em outro projeto, mantenha o runtime, o schema, os test
 | GET | `/api/resumo/:slug` | Resumo: min/max/média/tendência |
 | GET | `/api/status` | Todas as páginas com última leitura |
 | GET | `/api/paginas` | Lista de páginas cadastradas |
+| POST | `/api/virais` | Salvar post viral (TikTok, Instagram, YouTube Shorts) |
+| POST | `/api/virais/remover` | Remover post viral por id |
 
 ## Coletas e histórico
 

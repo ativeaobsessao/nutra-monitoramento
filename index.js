@@ -17,6 +17,7 @@ import {
   normalizeMonitoringType,
   parseBatchLine,
 } from "./monitoring-input.js";
+import { PLATAFORMAS_VIRAIS, logoViralUrl, normalizarAutor, parseViralUrl } from "./viral-posts.js";
 
 const { Pool } = pg;
 const app = express();
@@ -324,6 +325,16 @@ async function initDb() {
   await query(`
     ALTER TABLE funnel_nodes ADD CONSTRAINT funnel_nodes_tipo_check
     CHECK (tipo IN ('ads','advertorial','presell','tsl','vsl','quiz','whatsapp','checkout'))
+  `);
+
+  await query(`
+    CREATE TABLE IF NOT EXISTS posts_virais (
+      id         SERIAL PRIMARY KEY,
+      plataforma TEXT NOT NULL CHECK (plataforma IN ('tiktok','instagram','youtube')),
+      url        TEXT NOT NULL UNIQUE,
+      autor      TEXT,
+      created_at TIMESTAMP NOT NULL DEFAULT NOW()
+    )
   `);
 
   console.log("[DB] Tabelas ready");
@@ -1797,6 +1808,8 @@ app.get("/admin", async (_req, res) => {
     "SELECT slug, nome, url, tipo, instagram_url, geo, nicho, funil, created_at FROM pages ORDER BY tipo, created_at DESC"
   );
 
+  const postsVirais = await listarPostsVirais();
+
   function escAttr(str) {
     return String(str ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
@@ -1840,6 +1853,10 @@ app.get("/admin", async (_req, res) => {
     if (q.ok === "1") return '<div class="msg ok">✅ Rastreamento cadastrado com sucesso.</div>';
     if (q.ok === "editado") return '<div class="msg ok">✏️ Rastreamento atualizado com sucesso.</div>';
     if (q.ok === "removido") return '<div class="msg ok">🗑️ Rastreamento removido.</div>';
+    if (q.ok === "viral") return '<div class="msg ok">🔥 Post viral salvo.</div>';
+    if (q.ok === "viral-repetido") return '<div class="msg ok">Esse post já estava salvo.</div>';
+    if (q.ok === "viral-removido") return '<div class="msg ok">🗑️ Post viral removido.</div>';
+    if (q.erro === "viral-invalido") return '<div class="msg err">⚠️ Use o link de um post do TikTok, Instagram ou YouTube Shorts.</div>';
     if (q.erro === "campos-obrigatorios") return '<div class="msg err">⚠️ Nome e URL são obrigatórios.</div>';
     if (q.erro === "nome-invalido") return '<div class="msg err">⚠️ Nome inválido.</div>';
     if (q.erro === "url-invalida") return '<div class="msg err">⚠️ Entrada inválida. Use a URL da Meta Ad Library, um domínio ou uma palavra-chave conforme o tipo selecionado.</div>';
@@ -1924,6 +1941,18 @@ td{padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:middle
 .modal-btn-confirm{flex:1;background:#fb7185;color:#fff;border:none;border-radius:12px;font-family:'Space Grotesk',sans-serif;font-size:14px;font-weight:700;padding:12px 0;cursor:pointer;transition:background .15s,transform .1s}
 .modal-btn-confirm:hover{background:#f43f5e}
 .modal-btn-confirm:active{transform:scale(.97)}
+.viral-logo{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:#fff;flex-shrink:0}
+.viral-data{font-size:11px;color:var(--muted);white-space:nowrap}
+.viral-form{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.viral-form input{background:#0f0f1e;border:1px solid var(--border);border-radius:8px;color:var(--text);padding:9px 12px;font:inherit;font-size:13px}
+.viral-form input[name="url"]{flex:3;min-width:240px}
+.viral-form input[name="autor"]{flex:1;min-width:150px}
+.viral-form button{background:var(--accent);border:0;border-radius:8px;color:#fff;font:600 13px inherit;padding:9px 18px;cursor:pointer}
+.viral-lista{display:flex;flex-direction:column;gap:6px;max-height:340px;overflow-y:auto}
+.viral-linha{display:flex;align-items:center;gap:10px;border:1px solid var(--border);border-radius:8px;padding:6px 10px}
+.viral-linha a{flex:1;min-width:0;color:var(--text);font-size:12px;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.viral-excluir{background:transparent;border:1px solid var(--border);border-radius:6px;color:var(--muted);font-size:11px;padding:4px 10px;cursor:pointer}
+.viral-vazio{font-size:13px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -1947,6 +1976,16 @@ td{padding:11px 14px;border-bottom:1px solid var(--border);vertical-align:middle
 </div>
 
 ${msgOk}
+
+<div class="card" id="virais">
+  <h2>🔥 Posts virais no orgânico</h2>
+  <form method="POST" action="/admin/virais/salvar" class="viral-form">
+    <input type="text" name="url" required placeholder="Cole o link do TikTok, Instagram ou YouTube Shorts" aria-label="Link do post">
+    <input type="text" name="autor" placeholder="@perfil (opcional)" aria-label="Perfil" maxlength="61">
+    <button type="submit">Salvar post</button>
+  </form>
+  <div class="viral-lista">${renderLinhasViraisAdmin(postsVirais)}</div>
+</div>
 
 <div class="card" id="form-card">
   <h2 id="form-title">➕ Cadastrar novo rastreamento</h2>
@@ -2226,6 +2265,119 @@ app.get("/api/lote/status", (_req, res) => {
   res.json(loteStatus);
 });
 
+// ─── Posts virais no orgânico ───────────────────────────────────────────────
+
+function escapeHtml(valor) {
+  return String(valor ?? "")
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+// Mesmo link não entra duas vezes; "criado" diz se este envio foi o primeiro.
+async function salvarPostViral(post) {
+  const inserido = await query(
+    `INSERT INTO posts_virais (plataforma, url, autor) VALUES ($1, $2, $3)
+     ON CONFLICT (url) DO NOTHING RETURNING id`,
+    [post.plataforma, post.url, post.autor]
+  );
+  if (inserido.rows[0]) return { id: inserido.rows[0].id, criado: true };
+  const existente = await query(
+    "UPDATE posts_virais SET autor = COALESCE(autor, $2) WHERE url = $1 RETURNING id",
+    [post.url, post.autor]
+  );
+  return { id: existente.rows[0].id, criado: false };
+}
+
+async function listarPostsVirais() {
+  const { rows } = await query(
+    "SELECT id, plataforma, url, autor, created_at FROM posts_virais ORDER BY created_at DESC, id DESC"
+  );
+  return rows;
+}
+
+async function removerPostViral(id) {
+  const numero = Number(id);
+  if (!Number.isInteger(numero) || numero <= 0 || numero > 2147483647) return false;
+  const resultado = await query("DELETE FROM posts_virais WHERE id = $1", [numero]);
+  return resultado.rowCount > 0;
+}
+
+function renderLogoViral(plataforma) {
+  const nome = PLATAFORMAS_VIRAIS[plataforma]?.nome || plataforma;
+  return `<span class="viral-logo"><img src="${logoViralUrl(plataforma)}" alt="${nome}" title="${nome}" width="18" height="18"></span>`;
+}
+
+function dataViral(valor) {
+  return new Date(valor).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" });
+}
+
+function renderCardsVirais(posts) {
+  return posts.map(p => `
+    <a class="viral-card" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">
+      ${renderLogoViral(p.plataforma)}
+      <span class="viral-autor">${p.autor ? "@" + escapeHtml(p.autor) : "Abrir post"}</span>
+      <span class="viral-data">${dataViral(p.created_at)}</span>
+    </a>`).join("");
+}
+
+function renderLinhasViraisAdmin(posts) {
+  if (!posts.length) return '<div class="viral-vazio">Nenhum post salvo ainda.</div>';
+  return posts.map(p => `
+    <div class="viral-linha">
+      ${renderLogoViral(p.plataforma)}
+      <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">${p.autor ? "@" + escapeHtml(p.autor) + " · " : ""}${escapeHtml(p.url)}</a>
+      <span class="viral-data">${dataViral(p.created_at)}</span>
+      <form method="POST" action="/admin/virais/remover" onsubmit="return confirm('Excluir este post viral?')">
+        <input type="hidden" name="id" value="${p.id}">
+        <button type="submit" class="viral-excluir">✕ Excluir</button>
+      </form>
+    </div>`).join("");
+}
+
+// Usado pela extensão (um clique no ícone).
+app.post("/api/virais", async (req, res) => {
+  const post = parseViralUrl(req.body?.url);
+  if (!post) return res.status(400).json({ error: "Link não é um post do TikTok, Instagram ou YouTube Shorts." });
+  const completo = { ...post, autor: post.autor || normalizarAutor(req.body?.autor) };
+  try {
+    res.json({ ...completo, ...(await salvarPostViral(completo)) });
+  } catch (err) {
+    console.error("[VIRAIS] erro ao salvar:", err.message);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+app.post("/api/virais/remover", async (req, res) => {
+  try {
+    res.json({ removido: await removerPostViral(req.body?.id) });
+  } catch (err) {
+    console.error("[VIRAIS] erro ao remover:", err.message);
+    res.status(500).json({ error: "Internal server error" });
+  }
+});
+
+app.post("/admin/virais/salvar", async (req, res) => {
+  const post = parseViralUrl(req.body?.url);
+  if (!post) return res.redirect("/admin?erro=viral-invalido#virais");
+  try {
+    const { criado } = await salvarPostViral({ ...post, autor: normalizarAutor(req.body?.autor) || post.autor });
+    res.redirect(`/admin?ok=${criado ? "viral" : "viral-repetido"}#virais`);
+  } catch (err) {
+    console.error("[VIRAIS] erro no admin:", err.message);
+    res.redirect("/admin?erro=erro-interno");
+  }
+});
+
+app.post("/admin/virais/remover", async (req, res) => {
+  try {
+    await removerPostViral(req.body?.id);
+    res.redirect("/admin?ok=viral-removido#virais");
+  } catch (err) {
+    console.error("[VIRAIS] erro ao remover no admin:", err.message);
+    res.redirect("/admin?erro=erro-interno");
+  }
+});
+
 // ─── Funis (modelo de grafo: nós + conexões) ────────────────────────────────
 
 const TIPO_INFO = {
@@ -2356,9 +2508,9 @@ async function getNodesEdges(slug) {
 
 function renderChip(node) {
   const info = TIPO_INFO[node.tipo] || { icon: "🔗", label: node.tipo };
-  return `<a href="${node.url}" target="_blank" rel="noopener" class="chip" title="Abrir ${node.rotulo} em nova guia">
+  return `<a href="${escapeHtml(node.url)}" target="_blank" rel="noopener" class="chip" title="Abrir ${escapeHtml(node.rotulo)} em nova guia">
     <span class="chip-icon">${info.icon}</span>
-    <span class="chip-label">${node.rotulo}</span>
+    <span class="chip-label">${escapeHtml(node.rotulo)}</span>
   </a>`;
 }
 
@@ -3058,7 +3210,8 @@ app.post("/api/funis/salvar-node", async (req, res) => {
   }
 });
 
-app.get("/funis", async (_req, res) => {
+// Mapa de funis usado por /funis e pela seção "Mapeamento de Funis" do /dashboard.
+async function montarMapaFunis() {
   const { rows: pages } = await query(
     "SELECT slug, nome, url, tipo FROM pages ORDER BY created_at DESC"
   );
@@ -3087,17 +3240,26 @@ app.get("/funis", async (_req, res) => {
     comMapa.push({ ...p, caminhos });
   }
 
-  const cardsHtml = comMapa.map(p => `
+  return { comMapa, semMapa };
+}
+
+function renderCardsFunis(players) {
+  return players.map(p => `
     <div class="player-card">
       <div class="player-hdr">
         <span class="player-tipo-badge ${p.tipo === "dominio" ? "b-dom" : p.tipo === "keyword" ? "b-key" : "b-pag"}">${p.tipo === "dominio" ? "🌐" : p.tipo === "keyword" ? "🔑" : "📡"}</span>
-        <a href="${p.url}" target="_blank" rel="noopener" class="player-nome">${p.nome}</a>
+        <a href="${escapeHtml(p.url)}" target="_blank" rel="noopener" class="player-nome">${escapeHtml(p.nome)}</a>
         <a href="/admin/funis/${p.slug}" class="player-edit-link">✏️ Editar</a>
       </div>
       <div class="player-caminhos">
         ${p.caminhos.map((c, idx) => renderCaminho(c, idx, false)).join("")}
       </div>
     </div>`).join("");
+}
+
+app.get("/funis", async (_req, res) => {
+  const { comMapa, semMapa } = await montarMapaFunis();
+  const cardsHtml = renderCardsFunis(comMapa);
 
   const semMapaHtml = semMapa.length ? `
     <div class="card" style="margin-top:8px">
@@ -3343,6 +3505,10 @@ app.get("/dashboard", async (_req, res) => {
         </div>
       </div>
     `).join("");
+
+    const postsVirais = await listarPostsVirais();
+    // Só entra no dashboard quem tem funil conectado; ADS solto já aparece no Mapeamento ADS.
+    const funisMapeados = (await montarMapaFunis()).comMapa.filter(p => p.caminhos.length > 0);
 
     res.send(`<!DOCTYPE html>
 <html lang="pt-BR">
@@ -3599,6 +3765,22 @@ tbody tr:hover td{background:var(--surface2)}
 .search-wrap input{width:100%;padding:10px 14px 10px 38px;border-radius:10px;background:var(--surface);border:1px solid var(--border);color:var(--text);font-family:'Space Grotesk',sans-serif;font-size:13px;outline:none;transition:.18s;box-sizing:border-box}
 .search-wrap input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(124,111,255,.15)}
 .search-wrap input::placeholder{color:var(--muted)}
+.viral-logo{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:8px;background:#fff;flex-shrink:0}
+.viral-data{font-size:11px;color:var(--muted);white-space:nowrap}
+.viral-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;max-height:420px;overflow-y:auto}
+.viral-card{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 12px;text-decoration:none;color:var(--text)}
+.viral-card:hover{border-color:var(--accent)}
+.viral-autor{flex:1;min-width:0;font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mapa-funis .player-edit-link{margin-left:auto;font-size:11px;color:var(--accent);text-decoration:none;border:1px solid var(--accent);padding:4px 10px;border-radius:6px;white-space:nowrap}
+.mapa-funis .player-edit-link:hover{background:var(--accent);color:#fff}
+.mapa-funis .player-caminhos{display:flex;flex-direction:column;gap:8px}
+.caminho-row{display:flex;align-items:center;flex-wrap:wrap;gap:2px;background:#0f0f1e;border:1px solid var(--border);border-radius:8px;padding:10px 12px}
+.flow-tree-node,.flow-linear-branch,.flow-branch-content{display:inline-flex;align-items:center}
+.flow-tree-branches{display:flex;flex-direction:column;justify-content:center;gap:12px;position:relative;margin-left:8px;padding-left:18px}
+.flow-tree-branches::before{content:'';position:absolute;left:0;top:16px;bottom:16px;width:2px;background:rgba(167,139,250,0.45);border-radius:2px}
+.flow-tree-branch{display:inline-flex;align-items:center;position:relative}
+.flow-tree-branch::before{content:'';position:absolute;left:-18px;top:50%;width:12px;height:2px;background:rgba(167,139,250,0.45)}
+.flow-row-container{min-height:54px}
 </style>
 </head>
 <body>
@@ -3819,18 +4001,24 @@ tbody tr:hover td{background:var(--surface2)}
 
   <div style="height:36px"></div>
 
-  <div class="group-title">🔀 Mapeamento de Funis</div>
-<div class="empty-hint" style="display:flex;align-items:center;justify-content:center;gap:14px">
-  <span>O mapeamento completo de funis agora tem uma página dedicada.</span>
-  <a href="/funis" style="font-size:13px;font-weight:600;color:var(--accent);text-decoration:none;border:1px solid var(--accent);padding:8px 18px;border-radius:8px;white-space:nowrap">🔀 Abrir Mapa de Funis</a>
-</div>
-
-<div style="height:36px"></div>
-
 <div class="group-title">📢 Mapeamento ADS</div>
 ${adsPaginas.length === 0
   ? '<div class="empty-hint">Nenhum ADS mapeado ainda. Cadastre em Admin → 🔀 Funis → Nova Etapa (tipo ADS) — não precisa conectar a nada.</div>'
   : `<div class="player-caminhos" style="margin-bottom:26px">${adsCardsHtml}</div>`}
+
+<div style="height:36px"></div>
+
+<div class="group-title">🔥 Mapeamento de Posts Virais no Orgânico</div>
+${postsVirais.length === 0
+  ? '<div class="empty-hint">Nenhum post viral salvo ainda. Clique no ícone do Viva Spy em cima do post, ou cadastre em Admin → Posts virais.</div>'
+  : `<div class="viral-grid">${renderCardsVirais(postsVirais)}</div>`}
+
+<div style="height:36px"></div>
+
+<div class="group-title">🔀 Mapeamento de Funis</div>
+${funisMapeados.length === 0
+  ? '<div class="empty-hint">Nenhum funil mapeado ainda. Salve um funil pela extensão ou em Admin → 🔀 Funis.</div>'
+  : `<div class="mapa-funis">${renderCardsFunis(funisMapeados)}</div>`}
 
 <div style="height:36px"></div>
 
