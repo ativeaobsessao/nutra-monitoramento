@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { parseViralUrl, normalizarAutor, logoViralUrl } from "../viral-posts.js";
+import {
+  NICHOS_PADRAO, logoViralUrl, normalizarAutor, normalizarGeo, normalizarIdioma, normalizarNicho, parseViralUrl,
+} from "../viral-posts.js";
+import { renderBlocoViraisDashboard, renderCartaoViraisAdmin } from "../viral-web.js";
 
 test("reconhece a rede e padroniza o link", () => {
   assert.deepEqual(parseViralUrl("https://www.tiktok.com/@maria.fit/video/7301234567890123456?is_from_webapp=1"),
@@ -37,4 +40,29 @@ test("Dockerfile copia todo módulo local importado pelo servidor", async () => 
   const source = await readFile(new URL("../index.js", import.meta.url), "utf8");
   const docker = await readFile(new URL("../Dockerfile", import.meta.url), "utf8");
   for (const [, file] of source.matchAll(/from "\.\/([\w-]+\.js)"/g)) assert.ok(docker.includes(`COPY ${file} `), file);
+});
+
+test("nicho digitado não duplica por maiúscula, acento ou espaço", () => {
+  assert.deepEqual(normalizarNicho("  próstata  "), { nome: "Próstata", chave: "prostata" });
+  assert.equal(normalizarNicho("PROSTATA").chave, "prostata");
+  assert.equal(normalizarNicho("Renda    Extra").chave, normalizarNicho("renda extra").chave);
+  for (const ruim of ["", "   ", "---", "x".repeat(41)]) assert.equal(normalizarNicho(ruim), null, ruim);
+  assert.equal(NICHOS_PADRAO.length, 6);
+});
+
+test("idioma e GEO aceitam só códigos", () => {
+  assert.equal(normalizarIdioma("EN"), "en");
+  assert.equal(normalizarIdioma("zh-Hant"), "zh");
+  for (const ruim of ["", "und", "english", "<b>"]) assert.equal(normalizarIdioma(ruim), null, ruim);
+  assert.equal(normalizarGeo("us"), "US");
+  for (const ruim of ["", "USA", "1a"]) assert.equal(normalizarGeo(ruim), null, ruim);
+});
+
+test("telas escapam o que foi digitado", () => {
+  const post = { id: 1, plataforma: "tiktok", url: "https://www.tiktok.com/@a/video/1", autor: "a", created_at: new Date(),
+    nicho_id: 7, nicho: '<img src=x onerror="a()">', idioma: "en", geo: "US", legenda: '"><script>x()</script>' };
+  const html = renderBlocoViraisDashboard([post]) + renderCartaoViraisAdmin([post], [{ id: 7, nome: post.nicho, ativo: true, posts: 1 }]);
+  assert.ok(!html.includes("<img src=x"));
+  assert.ok(!html.includes("<script>x()"));
+  assert.match(html, /data-nicho="7" data-idioma="en"/);
 });

@@ -12,6 +12,44 @@ export function logoViralUrl(plataforma) {
   return info ? `https://cdn.jsdelivr.net/npm/simple-icons@16.38.1/icons/${info.icone}.svg` : "";
 }
 
+// ─── Etiquetas: nicho (digitável), idioma e GEO ─────────────────────────────
+
+export const NICHOS_PADRAO = ["Emagrecimento", "Diabetes", "Menopausa", "Renda extra", "Rejuvenescimento", "Relacionamento"];
+export const NICHO_MAX = 40;
+
+export const IDIOMAS = {
+  en: "Inglês", es: "Espanhol", pt: "Português", fr: "Francês", de: "Alemão", it: "Italiano",
+  nl: "Holandês", pl: "Polonês", sv: "Sueco", da: "Dinamarquês", no: "Norueguês", fi: "Finlandês",
+  ro: "Romeno", cs: "Tcheco", el: "Grego", hu: "Húngaro", tr: "Turco", ru: "Russo", ar: "Árabe",
+  he: "Hebraico", hi: "Hindi", id: "Indonésio", vi: "Vietnamita", th: "Tailandês", ja: "Japonês",
+  ko: "Coreano", zh: "Chinês",
+};
+
+// "chave" ignora maiúsculas, acentos e espaços repetidos: é o que impede nicho duplicado.
+export function normalizarNicho(texto) {
+  const limpo = String(texto ?? "").normalize("NFC").replace(/\s+/g, " ").trim();
+  if (!limpo || limpo.length > NICHO_MAX || !/[\p{L}\p{N}]/u.test(limpo)) return null;
+  return {
+    nome: limpo.charAt(0).toLocaleUpperCase("pt-BR") + limpo.slice(1),
+    chave: limpo.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase(),
+  };
+}
+
+export function normalizarIdioma(codigo) {
+  const base = String(codigo ?? "").trim().toLowerCase().split(/[-_]/)[0];
+  return /^[a-z]{2,3}$/.test(base) && base !== "und" ? base : null;
+}
+
+export function normalizarGeo(codigo) {
+  const geo = String(codigo ?? "").trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(geo) ? geo : null;
+}
+
+export function normalizarLegenda(texto) {
+  const limpo = String(texto ?? "").replace(/\s+/g, " ").trim();
+  return limpo ? limpo.slice(0, 500) : null;
+}
+
 export function normalizarAutor(autor) {
   const limpo = String(autor ?? "").trim().replace(/^@+/, "");
   return /^[A-Za-z0-9._-]{1,60}$/.test(limpo) ? limpo : null;
