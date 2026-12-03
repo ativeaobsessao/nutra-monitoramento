@@ -49,7 +49,7 @@ Os rastreamentos (`pages.nicho`) usam texto livre hoje. Unificar é um passo pos
 - Idioma: detector nativo do Chrome (`chrome.i18n.detectLanguage`) sobre a legenda. Legenda curta, só hashtags ou emojis = escolha manual (em frase curta o detector erra, então ele só preenche com segurança). Mede a legenda, não o áudio.
 - GEO: não dá para deduzir do idioma (inglês pode ser EUA, Reino Unido, Canadá, Austrália). Manual, começa em US e lembra o último. Investigar se o TikTok expõe o país nos dados da página (não verificado).
 
-## Servidor (nutra-monitoramento)
+## Servidor (alvanceoffers-monitoramento)
 - Tabela `nichos` (nome único após normalização, ativo).
 - `posts_virais`: colunas opcionais `nicho_id`, `idioma`, `geo`, `legenda`. Posts antigos ficam "Sem nicho".
 - `GET /api/nichos`; consulta dos posts já salvos; `POST /api/virais` aceita os campos novos (nicho por nome, criado se não existir) e atualiza as tags de um link existente.
